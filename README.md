@@ -12,7 +12,7 @@ Control Spotify, YouTube Music and SoundCloud from a player above the YouBar. Sp
 Add this URL in **Settings → Plugins → Settings Icon → Repository URL** and install **Music Controls**:
 
 ```text
-https://raw.githubusercontent.com/dariussbezy/dariussbezy-Plugins/main/index.json
+https://raw.githubusercontent.com/dariussbezy/Music-Controls/main/index.json
 ```
 
 Spotify needs nothing else: link Spotify in **Discord → Connections**.
