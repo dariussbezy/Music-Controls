@@ -10,16 +10,26 @@
         android:protectionLevel="signature" />
     <uses-permission android:name="dev.dariuss.musicbridge.permission.SEND_STATE" />
 
+    <!-- The optional "new version" notification, and the direct "keep it running" prompt. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
     <!-- Lets this app address Discord on Android 11+, so what is playing goes to Discord only. -->
     <queries>
         <package android:name="app.valenced" />
         <package android:name="com.discord" />
+        <!-- Music apps' names, for the player and this app's screen. Only apps with a launcher icon are visible. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
-        android:label="Music Controls">
+        android:label="Music Controls"
+        android:theme="@android:style/Theme.Material.NoActionBar">
 
         <activity
             android:name=".MainActivity"

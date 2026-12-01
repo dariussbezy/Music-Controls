@@ -150,6 +150,15 @@ class MediaListener : NotificationListenerService() {
         if (next != null) KeepAlive.start(this) else KeepAlive.stop(this)
     }
 
+    /** What plays now, for the app's own screen: the player's name and the song, or null. */
+    fun nowPlaying(): Pair<String, String?>? {
+        val current = controller ?: return null
+        val title = current.metadata?.text(MediaMetadata.METADATA_KEY_TITLE)
+        val artist = current.metadata?.text(MediaMetadata.METADATA_KEY_ARTIST)
+        val song = listOfNotNull(title, artist).joinToString(" · ").ifEmpty { null }
+        return Pair(appLabel(current.packageName), song)
+    }
+
     /** A custom action of the player whose name mentions [word], for players without the standard modes. */
     private fun customAction(word: String) = controller?.playbackState?.customActions?.firstOrNull {
         it.action.contains(word, ignoreCase = true) || it.name.toString().contains(word, ignoreCase = true)
@@ -166,8 +175,13 @@ class MediaListener : NotificationListenerService() {
     fun command(name: String?, position: Long) {
         if (name == "request") {
             // Answered even when nothing plays, so Music Controls knows the bridge is there.
+            getSharedPreferences("setup", MODE_PRIVATE).edit().putBoolean("discordSeen", true).apply()
             sentArtVersion = -1
             refresh()
+            return
+        }
+        if (name == "latest") {
+            Updates.offer(this, position)
             return
         }
         val current = controller ?: return
@@ -222,16 +236,16 @@ class MediaListener : NotificationListenerService() {
 
     /**
      * The playback state and the track. Any change, even buffering, means the player reacted; only a
-     * command that changed nothing at all was ignored, so a slow player never gets the command twice.
+     * command that changed neither was ignored, so a slow player never gets the command twice. The
+     * position is left out: some players report it every few seconds while playing.
      */
     private fun snapshot(current: MediaController) = Snapshot(
         current.playbackState?.state == PlaybackState.STATE_PLAYING,
         current.playbackState?.state,
-        current.playbackState?.lastPositionUpdateTime,
         current.metadata?.text(MediaMetadata.METADATA_KEY_TITLE),
     )
 
-    private data class Snapshot(val playing: Boolean, val state: Int?, val updated: Long?, val title: String?)
+    private data class Snapshot(val playing: Boolean, val state: Int?, val title: String?)
 
     private var fallback = Runnable {}
 
