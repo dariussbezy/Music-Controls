@@ -1,5 +1,6 @@
 package dev.dariuss.musicbridge
 
+import android.app.Notification
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
@@ -30,6 +31,9 @@ const val SEND_PERMISSION = "dev.dariuss.musicbridge.permission.SEND_STATE"
 /** Valenced first; plain Discord for root setups that keep its package name. */
 private val TARGETS = listOf("app.valenced", "com.discord")
 private const val ART_SIZE = 320
+
+/** How long a player gets to react to a command before its notification button is pressed instead. */
+private const val FALLBACK_DELAY = 700L
 
 /**
  * Follows the current media session and sends what is playing to Discord.
@@ -99,6 +103,7 @@ class MediaListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         sessions?.removeOnActiveSessionsChangedListener(sessionsChanged)
         runCatching { unregisterReceiver(commands) }
+        handler.removeCallbacks(fallback)
         use(null)
         KeepAlive.stop(this)
         instance = null
@@ -167,6 +172,16 @@ class MediaListener : NotificationListenerService() {
         }
         val current = controller ?: return
         val controls = current.transportControls
+        if (name == "play" || name == "pause" || name == "playPause" || name == "next" || name == "previous") {
+            val before = snapshot(current)
+            handler.removeCallbacks(fallback)
+            fallback = Runnable {
+                if (controller?.sessionToken == current.sessionToken && snapshot(current) == before) {
+                    pressNotificationButton(current.packageName, name, before.playing)
+                }
+            }
+            handler.postDelayed(fallback, FALLBACK_DELAY)
+        }
         when (name) {
             "play" -> controls.play()
             "pause" -> controls.pause()
@@ -203,6 +218,62 @@ class MediaListener : NotificationListenerService() {
                 }
             }
         }
+    }
+
+    /**
+     * The playback state and the track. Any change, even buffering, means the player reacted; only a
+     * command that changed nothing at all was ignored, so a slow player never gets the command twice.
+     */
+    private fun snapshot(current: MediaController) = Snapshot(
+        current.playbackState?.state == PlaybackState.STATE_PLAYING,
+        current.playbackState?.state,
+        current.playbackState?.lastPositionUpdateTime,
+        current.metadata?.text(MediaMetadata.METADATA_KEY_TITLE),
+    )
+
+    private data class Snapshot(val playing: Boolean, val state: Int?, val updated: Long?, val title: String?)
+
+    private var fallback = Runnable {}
+
+    /**
+     * Some players only take commands from the apps they trust (the system, Bluetooth, Android Auto),
+     * so the command above is dropped. The buttons of their media notification always work, because
+     * Android runs them as the player itself: press the matching one.
+     */
+    private fun pressNotificationButton(packageName: String, command: String, playing: Boolean) {
+        val notification = runCatching { activeNotifications }.getOrNull().orEmpty()
+            .firstOrNull { it.packageName == packageName && it.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) }
+            ?.notification ?: return
+        val actions = notification.actions ?: return
+        val wanted = when (command) {
+            "playPause" -> if (playing) "pause" else "play"
+            else -> command
+        }
+        val action = actions.firstOrNull { matches(it, wanted) } ?: compactAction(notification, wanted) ?: return
+        runCatching { action.actionIntent.send() }
+    }
+
+    private fun matches(action: Notification.Action, wanted: String): Boolean {
+        val title = action.title?.toString()?.lowercase() ?: return false
+        return when (wanted) {
+            "play" -> title.contains("play") && !title.contains("pause")
+            "pause" -> title.contains("pause")
+            "next" -> title.contains("next")
+            "previous" -> title.contains("prev")
+            else -> false
+        }
+    }
+
+    /** Players with untitled or translated buttons: the compact view is previous, play or pause, next. */
+    private fun compactAction(notification: Notification, wanted: String): Notification.Action? {
+        val compact = notification.extras.getIntArray(Notification.EXTRA_COMPACT_ACTIONS) ?: return null
+        if (compact.size != 3) return null
+        val index = when (wanted) {
+            "previous" -> compact[0]
+            "next" -> compact[2]
+            else -> compact[1]
+        }
+        return notification.actions?.getOrNull(index)
     }
 
     private fun broadcast() {
